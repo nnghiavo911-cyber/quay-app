@@ -24,7 +24,10 @@ pkill -x Quay || true
 mkdir -p "$HOME/Applications"; rm -rf "$OLD"; cp -R build/Quay.app "$OLD"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 0" "$OLD/Contents/Info.plist"
 codesign --force --sign - "$OLD"
-sleep 5
+# GitHub needs a moment before "latest" points at the new release.
+LATEST="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json"
+for _ in $(seq 60); do curl -fsSL "$LATEST" 2>/dev/null | grep -q "\"build\": $N," && break; sleep 5; done
+echo "Latest: $(curl -fsSL "$LATEST")"
 OLDPID=""
 open --stdout "$LOG" --stderr "$LOG" "$OLD" --args --install-update
 sleep 2; OLDPID="$(pgrep -x Quay || true)"
