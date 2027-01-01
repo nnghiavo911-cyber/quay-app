@@ -310,7 +310,18 @@ struct Update: Decodable {
               bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == String(build) else {
             throw Failure("The download is not the expected version of Quay.")
         }
-        _ = try manager.replaceItemAt(installed, withItemAt: fresh)
+        NSLog("Quay: build %d verified, replacing %@", build, installed.path)
+        do {
+            _ = try manager.replaceItemAt(installed, withItemAt: fresh)
+        } catch {
+            NSLog("Quay: replace failed, moving instead: %@", String(describing: error))
+            let old = folder.appendingPathComponent("Old.app")
+            try manager.moveItem(at: installed, to: old)
+            do { try manager.moveItem(at: fresh, to: installed) } catch {
+                try? manager.moveItem(at: old, to: installed) // trả bản cũ về nếu không thay được
+                throw error
+            }
+        }
     }
 
     /// Chờ bản cũ thoát hẳn rồi mở bản mới.
@@ -703,6 +714,7 @@ final class QuayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defer { updating = false }
             do {
                 let latest = try await Update.latest()
+                NSLog("Quay: have build %d, latest is %d", Update.currentBuild, latest.build)
                 guard latest.build > Update.currentBuild else {
                     available = nil
                     if asking { _ = ask("Quay is up to date", "You have build \(Update.currentBuild).", ["OK"]) }
@@ -717,7 +729,7 @@ final class QuayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try Update.relaunchAfterQuit()
                 NSApp.terminate(nil)
             } catch {
-                NSLog("Quay: update %@", error.localizedDescription)
+                NSLog("Quay: update failed: %@", String(describing: error))
                 if asking { _ = ask("Quay could not update", error.localizedDescription, ["OK"]) }
             }
         }
