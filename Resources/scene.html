@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Quay</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:transparent;-webkit-user-select:none;user-select:none}
+#grad{position:fixed;inset:0}
+#grad canvas{position:absolute;inset:0;width:100%;height:100%}
+#stage{position:absolute;transform-origin:0 0}
+#stage>*{position:absolute}
+#base{inset:0;width:100%;height:100%}
+#spin{will-change:transform;border-radius:50%}
+#shade,#cover{pointer-events:none}
+#armbox{inset:0}
+#arm{position:absolute;inset:0;width:100%;height:100%;will-change:transform;transition:transform 1.5s cubic-bezier(.45,.05,.25,1)}
+#title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-bottom:.08em}
+#title,#artist,#lyric{overflow-wrap:anywhere}
+#artist{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.nolyrics #lyric{display:none}
+/* cỡ chữ theo --u = 1% bề ngang khung cảnh */
+.wood #text{font-family:-apple-system,"SF Pro Display","Inter","Noto Sans",sans-serif;color:#f3e4cd;text-shadow:0 calc(var(--u)*.05) calc(var(--u)*.2) #1a0a03cc}
+.wood #title{font-size:calc(var(--u)*1.5);line-height:1.22;font-weight:600;letter-spacing:-.01em}
+.wood #artist{font-size:calc(var(--u)*1.02);margin-top:calc(var(--u)*.35);color:#e2c29b}
+.wood #lyric{font-size:calc(var(--u)*1.05);line-height:1.4;margin-top:calc(var(--u)*1)}
+.clear #text{font-family:-apple-system,"SF Pro Display","Inter","Noto Sans",sans-serif;color:#f1f0f6;text-shadow:0 calc(var(--u)*.04) calc(var(--u)*.2) #0b0b14b0}
+.clear #title{font-size:calc(var(--u)*1.5);line-height:1.22;font-weight:600;letter-spacing:-.01em}
+.clear #artist{font-size:calc(var(--u)*1.02);margin-top:calc(var(--u)*.35);color:#c3bce6}
+.clear #lyric{font-size:calc(var(--u)*1.05);line-height:1.4;margin-top:calc(var(--u)*1)}
+.nobg.wood #text,.nobg.clear #text{background:#17110ecc;padding:calc(var(--u)*.9) calc(var(--u)*1.1);border-radius:calc(var(--u)*.5);text-shadow:none}
+.nobg #lyric:empty{display:none}
+.lightbg.wood #text,.lightbg.clear #text,.lightbg:not(.tile) #artist{color:#1c1518;text-shadow:none}
+.tile #text{font-family:ui-serif,"New York","Noto Serif",Georgia,serif;color:#33271c;transform:rotate(2.58deg)}
+.tile #title{font-size:calc(var(--u)*1.6);line-height:1.22;font-weight:600}
+.tile #artist{font-size:calc(var(--u)*1.02);margin-top:calc(var(--u)*.55);color:#6b4630}
+.tile #lyric{font-size:calc(var(--u)*1.05);line-height:1.4;font-style:italic;margin-top:calc(var(--u)*1.1);color:#2c5245}
+#demo{display:none;position:fixed;left:50%;bottom:22px;transform:translateX(-50%);gap:6px;padding:6px;border-radius:12px;
+  background:#16120ee8;font:500 13px -apple-system,"Noto Sans",sans-serif}
+body.demo #demo{display:flex}
+#demo button{border:0;background:none;color:#eee3d2;font:inherit;padding:8px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
+#demo label{color:#eee3d2;display:flex;align-items:center;gap:6px;padding:0 10px;white-space:nowrap}#demo input{width:26px;height:22px;padding:0;border:0;background:none}
+#demo button:hover{background:#ffffff1c}
+#demo button:focus-visible{outline:2px solid #e3bd74}
+</style></head>
+<body class="wood">
+<div id="grad"><canvas id="gradc"></canvas></div>
+<div id="stage"><canvas id="base"></canvas><canvas id="cover"></canvas><canvas id="spin"></canvas><canvas id="shade"></canvas>
+<div id="text"><div id="title"></div><div id="artist"></div><div id="lyric"></div></div>
+<div id="armbox"><canvas id="arm"></canvas></div></div>
+<div id="demo">
+<button data-s="wood">Walnut</button><button data-s="tile">Encaustic Tile</button><button data-s="clear">Clear</button>
+<button data-g="scene">Scene</button><button data-g="#b5121b,#060203">Crimson</button><button data-g="#3a3fc4,#05060f">Midnight</button><label>Custom <input type="color" id="k1" value="#b5121b" aria-label="Color 1"><input type="color" id="k2" value="#060203" aria-label="Color 2"></label><button id="dp">Play / Pause</button><button id="dn">Next Cover</button></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), TAU=Math.PI*2, B=document.body;
+/* Hình được dựng 3D sẵn (studio/scene.py). Toạ độ dưới đây là đơn vị cảnh 3D, gốc ở tâm ảnh, trục y hướng lên. */
+const FW=18.6, AR=3200/2080, CAM=34;
+const DECK={cx:-4.43,cy:.05,px:-.13,py:1.87,L:4.56,z:1.62,dz:1.212,label:.99,rest:3.28,out:2.58,inn:1.22};
+const SCN={
+ wood:{...DECK,disc:[.055,0],shadow:[.16,.20,.16],text:[3.95,-1.72,4.3],cover:[6.0,.95,2.2,-.05,.11]},
+ tile:{...DECK,disc:[.055,0],shadow:[.20,.17,.07],text:[3.98,1.28,3.55]},
+ clear:{...DECK,disc:[.10,1],shadow:[.17,.19,.13],text:[3.95,-1.72,4.3],cover:[6.0,.95,2.2,-.05,.09]}
+};
+const cfg={scene:'wood',bg:'scene',c1:'#b5121b',c2:'#060203',lyrics:true,size:1};
+const st={title:'',artist:'',playing:false,position:0,duration:0,at:performance.now()};
+let art=null,lines=[],active=true,REST=0,OUT=0,IN=0,img={},S=SCN.wood;
+
+const persp=z=>CAM/(CAM-z);
+const X=(x,z=0)=>(x*persp(z)/FW+.5)*100+'%', Y=(y,z=0)=>(.5-y*persp(z)/FW*AR)*100+'%', LEN=(l,z=0)=>l*persp(z)/FW;
+const cache={};
+function load(name){return cache[name]??=new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=(window.QUAY_ASSETS||{})[name]||'art/'+name})}
+function size(c,w,h){c.width=Math.round(w);c.height=Math.round(h);return c.getContext('2d')}
+function square(c,i,x,y,w){const m=Math.min(i.width,i.height);c.drawImage(i,(i.width-m)/2,(i.height-m)/2,m,m,x,y,w,w)}
+function blank(c,w){c.fillStyle='#d9a441';c.fillRect(0,0,w,w);c.fillStyle='#8c2f1b';c.fillRect(0,w/2,w,w/2);c.beginPath();c.arc(w/2,w*.45,w*.21,0,TAU);c.fillStyle='#f4e6c8';c.fill()}
+const drawArt=(c,w)=>art?square(c,art,0,0,w):blank(c,w);
+
+/* ---------- ghép lớp ---------- */
+function paintBase(){for(const[id,i]of[['base',img.base],['arm',img.arm]])if(i)size($(id),i.width,i.height).drawImage(i,0,0)}
+function rng(s){return()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const RO=2.66;
+function paintArt(){
+ // Lớp xoay phủ trọn mặt đĩa: lỗ mâm (Clear), vệt sáng lệch tâm, xước tóc, bụi, rồi tới nhãn
+ const D=1500,u=D/2/RO,c=size($('spin'),D,D),q=rng(9),[k,holes]=S.disc;c.translate(D/2,D/2);
+ if(holes){for(let i=0;i<6;i++){const a=i*TAU/6+.3,x=1.2*u*Math.cos(a),y=1.2*u*Math.sin(a),r=.27*u,g=c.createRadialGradient(x,y,r*.6,x,y,r);
+   g.addColorStop(0,'rgba(14,8,34,.62)');g.addColorStop(.9,'rgba(14,8,34,.5)');g.addColorStop(1,'rgba(14,8,34,0)');c.fillStyle=g;c.beginPath();c.arc(x,y,r,0,TAU);c.fill();
+   c.strokeStyle='rgba(230,222,255,.35)';c.lineWidth=2;c.beginPath();c.arc(x,y,r*.95,.4,2.2);c.stroke()}}
+ const g=c.createConicGradient(0,0,0);[[0,0],[.07,1],[.16,0],[.38,.45],[.47,0],[.66,.8],[.75,0],[1,0]].forEach(([p,a])=>g.addColorStop(p,`rgba(255,246,236,${a*k})`));
+ c.fillStyle=g;c.beginPath();c.arc(0,0,(RO-.02)*u,0,TAU);c.arc(0,0,1.17*u,0,TAU,true);c.fill();
+ for(let i=0;i<26;i++){const r=(1.2+q()*1.42)*u,a=q()*TAU;c.strokeStyle=`rgba(255,250,240,${.07+q()*.15})`;c.lineWidth=.8+q()*1.2;c.beginPath();c.arc(0,0,r,a,a+.08+q()*.5);c.stroke()}
+ for(let i=0;i<46;i++){const r=(1.2+q()*1.42)*u,a=q()*TAU;c.fillStyle=`rgba(255,250,240,${.15+q()*.35})`;c.beginPath();c.arc(r*Math.cos(a),r*Math.sin(a),.8+q()*1.3,0,TAU);c.fill()}
+ const W=2*S.label*u;c.save();c.beginPath();c.arc(0,0,W/2-1,0,TAU);c.clip();c.translate(-W/2,-W/2);drawArt(c,W);c.restore();
+ c.fillStyle='#0c0b0b';c.beginPath();c.arc(0,0,W*.018,0,TAU);c.fill();
+ const v=$('cover');v.style.display=S.cover?'':'none';
+ if(S.cover){const W=900,k=size(v,W,W);drawArt(k,W);if(img.sleeve){k.globalCompositeOperation='multiply';k.drawImage(img.sleeve,0,0,W,W)}}
+}
+function place(){
+ const w=innerWidth,h=innerHeight,z=cfg.bg==='scene'&&cfg.scene!=='clear'?Math.max(1,cfg.size):cfg.size,sw=Math.max(w,h*AR)*z,sh=sw/AR,s=$('stage').style;
+ 
+ s.width=sw+'px';s.height=sh+'px';s.left=(w-sw)/2+'px';s.top=(h-sh)/2+'px';B.style.setProperty('--u',sw/100+'px');
+ const box=(e,x,y,hw,zz)=>Object.assign($(e).style,{left:X(x,zz),top:Y(y,zz),width:LEN(2*hw,zz)*100+'%',height:LEN(2*hw,zz)*AR*100+'%',marginLeft:-LEN(hw,zz)*sw+'px',marginTop:-LEN(hw,zz)*sw+'px'});
+ box('spin',S.cx,S.cy,RO,S.dz);box('shade',S.cx,S.cy,S.label*1.02,S.dz);
+ if(S.cover){const[x,y,hw,a,zz]=S.cover;box('cover',x,y,hw-.012,zz);$('cover').style.transform=`rotate(${-a}rad)`}
+ Object.assign($('text').style,{left:X(S.text[0]),top:Y(S.text[1]),width:LEN(S.text[2])*100+'%'});
+ $('arm').style.transformOrigin=X(S.px,S.z)+' '+Y(S.py,S.z);
+ const[a,b,c]=S.shadow.map(v=>LEN(v)*sw+'px');$('armbox').style.filter=`drop-shadow(${a} ${b} ${c} rgba(12,5,2,.5))`;
+}
+function geometry(){const d=Math.hypot(S.px-S.cx,S.py-S.cy),at=r=>Math.acos((d*d+S.L*S.L-r*r)/(2*d*S.L)),r=at(S.rest);REST=0;OUT=r-at(S.out);IN=r-at(S.inn)}
+// gradient: quầng sáng màu 1 tan vào màu 2, có hạt nhỏ để không bị sọc màu
+function paintGradient(){
+ const k=Math.min(devicePixelRatio||1,2)/2,w=innerWidth*k,h=innerHeight*k,c=size($('gradc'),w,h);c.fillStyle=cfg.c2;c.fillRect(0,0,w,h);
+ const mixc=(a,b,t)=>'rgb('+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-t)+parseInt(b.slice(i,i+2),16)*t))+')';
+ const glow=(x,y,r,m)=>{const g=c.createRadialGradient(x*w,y*h,0,x*w,y*h,r*w);for(let i=0;i<=10;i++){const t=i/10,e=m*(1-t)**1.7;g.addColorStop(t,mixc(cfg.c2,cfg.c1,1).replace('rgb','rgba').replace(')',`,${e})`))}c.fillStyle=g;c.fillRect(0,0,w,h)};
+ glow(.30,.02,.85,1);glow(1.0,1.02,.55,.62);
+ const d=c.getImageData(0,0,c.canvas.width,c.canvas.height),q=d.data;for(let i=0;i<q.length;i+=4){const n=(Math.random()-.5)*5;q[i]+=n;q[i+1]+=n;q[i+2]+=n}c.putImageData(d,0,0);
+}
+const lum=h=>[.299,.587,.114].reduce((a,k,i)=>a+k*parseInt(h.slice(1+2*i,3+2*i),16),0);
+let job=0;
+async function paint(){
+ const me=++job,n=cfg.scene,scenic=cfg.bg==='scene'&&n!=='clear',grad=!scenic&&cfg.bg!=='wallpaper',next=SCN[n];
+ const[base,arm,shade,sleeve]=await Promise.all([load(n+(scenic?'_bg.jpg':'_nobg.webp')),load(n+'_arm.webp'),load(n+'_shade.png'),next.cover?load(n+'_sleeve.png'):null]);
+ if(me!==job)return;img={base,arm,shade,sleeve};S=next;
+ B.className=[n,cfg.bg==='wallpaper'?'nobg':'',grad&&lum(cfg.c1)*.35+lum(cfg.c2)*.65>140?'lightbg':'',cfg.lyrics?'':'nolyrics',window.webkit?.messageHandlers?.quay?'':'demo'].filter(Boolean).join(' ');
+ $('grad').style.display=grad?'':'none';if(grad)paintGradient();
+ geometry();paintBase();paintArt();const q=$('shade');if(shade)size(q,shade.width,shade.height).drawImage(shade,0,0);else size(q,1,1);place();sync();
+}
+/* ---------- chuyển động ---------- */
+// 33⅓ vòng/phút = 1,8 giây/vòng; có quán tính khi chạy và khi dừng
+const spin=$('spin').animate([{transform:'rotate(0)'},{transform:'rotate(360deg)'}],{duration:1800,iterations:Infinity});spin.playbackRate=0;
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;let rate=0,ramp=0;
+function setSpin(){cancelAnimationFrame(ramp);const goal=st.playing&&!still?1:0;
+ if(!active){spin.pause();return}if(goal||rate>0)spin.play();
+ const t0=performance.now(),from=rate;(function step(t){const q=Math.max(0,Math.min(1,(t-t0)/(goal?900:1600)));rate=from+(goal-from)*(1-(1-q)**2);spin.playbackRate=rate;
+ if(q<1)ramp=requestAnimationFrame(step);else if(!goal)spin.pause()})(t0)}
+const now=()=>st.position+(st.playing?(performance.now()-st.at)/1000:0);
+function tick(){
+ const p=st.duration?Math.min(1,now()/st.duration):0;
+ $('arm').style.transform=`rotate(${st.playing?OUT+(IN-OUT)*p:REST}rad)`;
+ const t=now();let s='';for(const l of lines){if(l[0]>t+.15)break;s=l[1]}
+ if($('lyric').textContent!==s)$('lyric').textContent=s;
+}
+function sync(){$('title').textContent=st.title||'Nothing playing';$('artist').textContent=st.title?st.artist:'Press play on YouTube';tick()}
+let timer=0;function clock(){clearInterval(timer);if(active&&st.playing)timer=setInterval(tick,lines.length?250:2000)}
+
+window.quay={
+ config(o){const only=cfg.bg==='custom'&&o.bg==='custom'&&Object.keys(o).every(k=>o[k]===cfg[k]||k==='c1'||k==='c2');Object.assign(cfg,o);
+  if(only&&$('grad').style.display!=='none'&&S===SCN[cfg.scene]){paintGradient();B.classList.toggle('lightbg',lum(cfg.c1)*.35+lum(cfg.c2)*.65>140)}else paint()},
+ track(o){const was=st.playing,had=st.title+st.artist;Object.assign(st,o,{at:performance.now()});if(had!==st.title+st.artist)lines=[];sync();if(was!==st.playing)setSpin();clock()},
+ art(src){const done=i=>{art=i;paintArt()};if(!src)return done(null);const i=new Image();i.onload=()=>done(i);i.onerror=()=>done(null);i.src=src},
+ lyrics(lrc){lines=[];for(const row of(lrc||'').split(/\r?\n/)){const m=[...row.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)],x=row.replace(/\[[^\]]*\]/g,'').trim();for(const a of m)lines.push([+a[1]*60+parseFloat(a[2].replace(':','.')),x])}lines.sort((a,b)=>a[0]-b[0]);tick();clock()},
+ active(v){if(active===v)return;active=v;setSpin();clock();if(v)tick()}
+};
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{place();if($('grad').style.display!=='none')paintGradient()},80)});
+paint();
+
+if(window.webkit?.messageHandlers?.quay)window.webkit.messageHandlers.quay.postMessage('ready');
+else{ // xem thử trong trình duyệt
+ const covers=[['#1f5c63','#f0b64a','#e9e2cf'],['#b43a5e','#f6c9b0','#2a1a3a'],['#3b4fa8','#f27b4b','#f4ead2']],names=['Tin Roof Afternoon','June in the Alley','Old Café Lights'];let n=0;
+ const demo=()=>{const c=document.createElement('canvas');c.width=c.height=600;const x=c.getContext('2d'),[a,b,d]=covers[n];x.fillStyle=a;x.fillRect(0,0,600,600);
+  for(let i=0;i<7;i++){x.fillStyle=i%2?d:b;x.beginPath();x.arc(300,600,520-i*75,Math.PI,TAU);x.fill()}x.fillStyle=d;x.beginPath();x.arc(440,120,55,0,TAU);x.fill();
+  quay.track({title:names[n],artist:'Preview track',playing:true,position:60,duration:240});quay.art(c.toDataURL());quay.lyrics('[00:00.00]Your lyrics appear here')};
+ demo();document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>quay.config({scene:b.dataset.s}));
+ document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{const g=b.dataset.g;if(g==='scene')return quay.config({bg:g});const[c1,c2]=g.split(',');$('k1').value=c1;$('k2').value=c2;quay.config({bg:'custom',c1,c2})});
+ $('k1').oninput=$('k2').oninput=()=>quay.config({bg:'custom',c1:$('k1').value,c2:$('k2').value});
+ $('dp').onclick=()=>quay.track({playing:!st.playing,position:now()});$('dn').onclick=()=>{n=(n+1)%3;demo()};
+}
+</script></body></html>

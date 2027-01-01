@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Quay</string>
+<key>CFBundleDisplayName</key><string>Quay</string>
+<key>CFBundleIdentifier</key><string>app.quay.desktop</string>
+<key>CFBundleExecutable</key><string>Quay</string>
+<key>CFBundleIconFile</key><string>Quay</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>Quay reads what is playing in your browser, Spotify or Apple Music so the record can spin and show the cover.</string>
+</dict></plist>
